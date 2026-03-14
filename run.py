@@ -1,28 +1,27 @@
 """
-Temporal entry point for testing the registration module.
+Temporal entry point for the face detection application.
 """
 
+
 import sys
+
 from PySide6.QtWidgets import QApplication
 
-from app.ui.registration_screen import RegistrationScreen
 from app.database.db_manager import DatabaseManager
+from app.ui.detection_screen import DetectionScreen
 
 
 def main():
     """
-    Launch the registration test application.
+    Initialize the database and start the application.
     """
-
-    # Initialize database
     db = DatabaseManager()
     db.connect()
     db.create_tables()
 
-    # Start GUI
     app = QApplication(sys.argv)
 
-    window = RegistrationScreen()
+    window = DetectionScreen()
     window.show()
 
     sys.exit(app.exec())
