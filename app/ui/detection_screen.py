@@ -40,6 +40,7 @@ class DetectionScreen(QWidget):
 
         # Set up the layout
         layout = QVBoxLayout()
+
         layout.addWidget(self.image_label)
         layout.addWidget(self.register_button)
 
@@ -84,7 +85,7 @@ class DetectionScreen(QWidget):
 
             else:
 
-                label = f"ID {r['person_id']}"
+                label = r["name"]
 
             # Draw bounding box and label on the frame
             cv2.rectangle(frame, (x, y), (x+w, y+h), (0,255,0), 2)
@@ -98,7 +99,7 @@ class DetectionScreen(QWidget):
                 (0,255,0),
                 2
             )
-
+            
         # Convert the frame to RGB format for display
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 

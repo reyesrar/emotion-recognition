@@ -11,7 +11,6 @@ class FaceRecognizer:
     """
     Recognizes faces by comparing embeddings.
     """
-
     def __init__(self, db):
         """
         Initialize with database connection.
@@ -26,6 +25,7 @@ class FaceRecognizer:
         """
         Load known embeddings from the database.
         """
+
         cursor = self.db.connection.cursor()
 
         cursor.execute(
@@ -34,6 +34,7 @@ class FaceRecognizer:
             FROM face_embeddings
             """
         )
+
         # Fetch all rows containing person_id and embedding blob
         rows = cursor.fetchall()
 
@@ -52,9 +53,10 @@ class FaceRecognizer:
         """
         Recognize a face by comparing its embedding to known embeddings.
         """
+
         if len(self.known_embeddings) == 0:
             return None
-        
+
         # Compute cosine similarity between the input embedding and all known embeddings
         similarities = cosine_similarity(
             [embedding],
