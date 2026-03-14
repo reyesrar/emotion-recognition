@@ -1,0 +1,8 @@
+opencv-python
+deepface
+numpy
+pandas
+PySide6
+matplotlib
+scikit-learn
+tqdm
