@@ -6,3 +6,4 @@ PySide6
 matplotlib
 scikit-learn
 tqdm
+tf-keras
