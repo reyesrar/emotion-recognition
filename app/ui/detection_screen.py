@@ -37,16 +37,25 @@ class DetectionScreen(QWidget):
 
         self.register_button = QPushButton("Register Person")
         self.register_button.setEnabled(False)
+        
+        self.start_button = QPushButton("Start Detection")
+        self.stop_button = QPushButton("Stop Detection")
+
+        self.stop_button.setEnabled(False)
 
         # Set up the layout
         layout = QVBoxLayout()
 
         layout.addWidget(self.image_label)
         layout.addWidget(self.register_button)
+        layout.addWidget(self.start_button)
+        layout.addWidget(self.stop_button)
 
         self.setLayout(layout)
 
         self.register_button.clicked.connect(self.open_registration)
+        self.start_button.clicked.connect(self.start_detection)
+        self.stop_button.clicked.connect(self.stop_detection)
 
         # Set up a timer to update the video feed every 30 ms
         self.timer = QTimer()
@@ -54,6 +63,7 @@ class DetectionScreen(QWidget):
         self.timer.start(30)
 
         self.unknown_face = None
+        self.detecting = False
 
     def update_frame(self):
         """
@@ -65,7 +75,10 @@ class DetectionScreen(QWidget):
             return
 
         # Process the frame through the recognition service to get detection and recognition results
-        results = self.recognition_service.process_frame(frame)
+        if self.detecting:
+            results = self.recognition_service.process_frame(frame)
+        else:
+            results = []
 
         self.register_button.setEnabled(False)
 
@@ -77,7 +90,7 @@ class DetectionScreen(QWidget):
 
             if r["person_id"] is None:
 
-                label = "Unknown"
+                label = f"Unknown | {r['emotion']} ({r['confidence']:.1f}%)"
 
                 self.unknown_face = r["face"]
 
@@ -85,7 +98,7 @@ class DetectionScreen(QWidget):
 
             else:
 
-                label = r["name"]
+                label = f"{r['name']} | {r['emotion']} ({r['confidence']:.1f}%)"
 
             # Draw bounding box and label on the frame
             cv2.rectangle(frame, (x, y), (x+w, y+h), (0,255,0), 2)
@@ -119,3 +132,18 @@ class DetectionScreen(QWidget):
 
         self.registration_window = RegistrationScreen(self.unknown_face)
         self.registration_window.show()
+        
+    def start_detection(self):
+
+        self.detecting = True
+
+        self.start_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+
+
+    def stop_detection(self):
+
+        self.detecting = False
+
+        self.start_button.setEnabled(True)
+        self.stop_button.setEnabled(False)

@@ -1,5 +1,5 @@
 """
-Temporal entry point for the face detection application.
+Entry point for the face detection application.
 """
 
 

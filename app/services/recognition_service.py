@@ -5,6 +5,7 @@ Orchestrates detection, embedding and recognition.
 from app.recognition.face_detector import FaceDetector
 from app.recognition.face_embedding import FaceEmbeddingExtractor
 from app.recognition.face_recognizer import FaceRecognizer
+from app.recognition.emotion_detector import EmotionDetector
 
 
 class RecognitionService:
@@ -18,14 +19,17 @@ class RecognitionService:
         self.detector = FaceDetector()
         self.embedder = FaceEmbeddingExtractor()
         self.recognizer = FaceRecognizer(db)
+        self.emotion_detector = EmotionDetector()
 
         self.db = db
 
-        # performance optimization
+        # performance counters
         self.frame_count = 0
         self.embedding_interval = 10
+        self.emotion_interval = 15
 
-        self.cached_result = None
+        self.cached_person = None
+        self.cached_emotion = ("unknown", 0)
 
     def get_person_name(self, person_id):
         """
@@ -50,6 +54,26 @@ class RecognitionService:
 
         return "Unknown"
 
+    def store_emotion(self, person_id, emotion, confidence):
+        """
+        Store emotion detection only for registered users.
+        """
+
+        if person_id is None:
+            return
+
+        cursor = self.db.connection.cursor()
+
+        cursor.execute(
+            """
+            INSERT INTO emotion_detections(person_id, emotion, confidence)
+            VALUES (?, ?, ?)
+            """,
+            (person_id, emotion, confidence)
+        )
+
+        self.db.connection.commit()
+
     def process_frame(self, frame):
         """
         Process a video frame: detect faces, extract embeddings and recognize.
@@ -65,19 +89,26 @@ class RecognitionService:
 
             face = frame[y:y+h, x:x+w]
 
-            person_id = None
+            person_id = self.cached_person
+            emotion, confidence = self.cached_emotion
 
+            # run recognition occasionally
             if self.frame_count % self.embedding_interval == 0:
 
                 embedding = self.embedder.extract_embedding(face)
 
                 person_id = self.recognizer.recognize(embedding)
 
-                self.cached_result = person_id
+                self.cached_person = person_id
 
-            else:
+            # run emotion detection occasionally
+            if self.frame_count % self.emotion_interval == 0:
 
-                person_id = self.cached_result
+                emotion, confidence = self.emotion_detector.detect_emotion(face)
+
+                self.cached_emotion = (emotion, confidence)
+
+                self.store_emotion(person_id, emotion, confidence)
 
             name = None
 
@@ -89,6 +120,8 @@ class RecognitionService:
                     "bbox": (x, y, w, h),
                     "person_id": person_id,
                     "name": name,
+                    "emotion": emotion,
+                    "confidence": confidence,
                     "face": face
                 }
             )

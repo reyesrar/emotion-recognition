@@ -19,17 +19,18 @@ class RegistrationService:
 
         self.embedding_extractor = FaceEmbeddingExtractor()
 
-    def register_person(self, first_name, last_name, email, face_image):
+    def register_person(self, first_name, last_name, email):
         """
         Register a new person with facial embedding.
         """
-
         existing = self.db.find_person_by_email(email)
 
         if existing:
-            raise ValueError("User already registered with this email")
+            return existing[0]
 
-        person_id = self.db.insert_person(first_name, last_name, email)
+        return self.db.insert_person(first_name, last_name, email)
+    
+    def add_embedding(self, person_id, face_image):
 
         embedding = self.embedding_extractor.extract_embedding(face_image)
 
@@ -46,5 +47,3 @@ class RegistrationService:
         )
 
         self.db.connection.commit()
-
-        return person_id

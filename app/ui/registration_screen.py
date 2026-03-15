@@ -57,7 +57,11 @@ class RegistrationScreen(QWidget):
         self.email.setPlaceholderText("Email")
 
         self.capture_button = QPushButton("Capture & Register")
+        self.capture_button = QPushButton("Capture Image")
+        self.register_button = QPushButton("Register Person")
 
+        self.captured_images = []
+        
         # Layout configuration
         layout = QVBoxLayout()
         layout.addWidget(self.image_label)
@@ -126,6 +130,7 @@ class RegistrationScreen(QWidget):
 
                 x, y, w, h = faces[0]
                 face = self.current_frame[y:y+h, x:x+w]
+                self.captured_images.append(face)
 
             # Register person through service
             self.registration_service.register_person(
