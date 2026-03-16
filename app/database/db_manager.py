@@ -134,3 +134,143 @@ class DatabaseManager:
 
         except Error as e:
             raise RuntimeError(f"Failed to query person: {e}")
+
+    def get_all_persons(self) -> list:
+        """
+        Return all registered persons as (id, first_name, last_name, email) tuples.
+        """
+        try:
+            cursor = self.connection.cursor()
+            cursor.execute(
+                """
+                SELECT id, first_name, last_name, email
+                FROM persons
+                ORDER BY first_name, last_name
+                """
+            )
+            return cursor.fetchall()
+        except Error as e:
+            raise RuntimeError(f"Failed to fetch persons: {e}")
+
+    def get_emotion_counts(self, person_id: int | None = None) -> list:
+        """
+        Return emotion counts as (emotion, count) tuples.
+        Optionally filtered by person_id.
+        """
+        try:
+            cursor = self.connection.cursor()
+            if person_id is not None:
+                cursor.execute(
+                    """
+                    SELECT emotion, COUNT(*) AS cnt
+                    FROM emotion_detections
+                    WHERE person_id = ?
+                    GROUP BY emotion
+                    ORDER BY cnt DESC
+                    """,
+                    (person_id,),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT emotion, COUNT(*) AS cnt
+                    FROM emotion_detections
+                    GROUP BY emotion
+                    ORDER BY cnt DESC
+                    """
+                )
+            return cursor.fetchall()
+        except Error as e:
+            raise RuntimeError(f"Failed to fetch emotion counts: {e}")
+
+    def get_detection_history(
+        self, person_id: int | None = None, limit: int = 100
+    ) -> list:
+        """
+        Return recent detection history as
+        (id, person_name, emotion, confidence, detected_at) tuples.
+        """
+        try:
+            cursor = self.connection.cursor()
+            if person_id is not None:
+                cursor.execute(
+                    """
+                    SELECT
+                        ed.id,
+                        p.first_name || ' ' || p.last_name AS person_name,
+                        ed.emotion,
+                        ROUND(ed.confidence, 1)            AS confidence,
+                        ed.detected_at
+                    FROM emotion_detections ed
+                    LEFT JOIN persons p ON ed.person_id = p.id
+                    WHERE ed.person_id = ?
+                    ORDER BY ed.detected_at DESC
+                    LIMIT ?
+                    """,
+                    (person_id, limit),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT
+                        ed.id,
+                        COALESCE(
+                            p.first_name || ' ' || p.last_name,
+                            'Unknown'
+                        )                                  AS person_name,
+                        ed.emotion,
+                        ROUND(ed.confidence, 1)            AS confidence,
+                        ed.detected_at
+                    FROM emotion_detections ed
+                    LEFT JOIN persons p ON ed.person_id = p.id
+                    ORDER BY ed.detected_at DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                )
+            return cursor.fetchall()
+        except Error as e:
+            raise RuntimeError(f"Failed to fetch detection history: {e}")
+
+    def get_stats(self) -> dict:
+        """
+        Return summary statistics used by the reports screen.
+        """
+        try:
+            cursor = self.connection.cursor()
+
+            cursor.execute("SELECT COUNT(*) FROM emotion_detections")
+            total_detections = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM persons")
+            total_persons = cursor.fetchone()[0]
+
+            cursor.execute(
+                """
+                SELECT emotion, COUNT(*) AS cnt
+                FROM emotion_detections
+                GROUP BY emotion
+                ORDER BY cnt DESC
+                LIMIT 1
+                """
+            )
+            row = cursor.fetchone()
+            top_emotion = row[0].capitalize() if row else "N/A"
+
+            cursor.execute(
+                """
+                SELECT COUNT(*)
+                FROM emotion_detections
+                WHERE date(detected_at) = date('now')
+                """
+            )
+            today_count = cursor.fetchone()[0]
+
+            return {
+                "total_detections": total_detections,
+                "total_persons": total_persons,
+                "top_emotion": top_emotion,
+                "today_count": today_count,
+            }
+        except Error as e:
+            raise RuntimeError(f"Failed to fetch stats: {e}")
