@@ -80,7 +80,7 @@ class DetectionScreen(QWidget):
 
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setStyleSheet("background-color: #0F172A; border-radius: 8px;")
+        self.image_label.setStyleSheet("background-color: #0A0F1A; border-radius: 8px;")
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label)
 
@@ -101,7 +101,7 @@ class DetectionScreen(QWidget):
         layout.setSpacing(12)
 
         title = QLabel("Panel de Detección")
-        title.setStyleSheet("font-size: 15px; font-weight: 600; color: #0534a1;")
+        title.setStyleSheet("font-size: 15px; font-weight: 600; color: #E2E8F0;")
         layout.addWidget(title)
         layout.addWidget(_Sep())
 

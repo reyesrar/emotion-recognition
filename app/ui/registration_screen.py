@@ -1,25 +1,33 @@
 """
-Registration screen UI.
-
-Fixes applied vs original:
-- Removed duplicate capture_button definition
-- Added register_button to layout
-- Added quality indicator showing captured face count
-- Added multi-capture support
-- Camera lifecycle managed via showEvent / hideEvent
+Registration screen UI..
 """
 
 import cv2
+import numpy as np
 
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLineEdit, QMessageBox, QFrame, QSizePolicy
+    QPushButton, QLineEdit, QMessageBox, QFrame,
+    QSizePolicy, QButtonGroup, QRadioButton, QProgressBar,
 )
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QImage, QPixmap, QColor
 from PySide6.QtCore import QTimer, Qt
 
 from app.recognition.face_detector import FaceDetector
 from app.registration.registration_service import RegistrationService
+
+
+# ── Emotion guide for advanced mode ──────────────────────────────────────────
+
+EMOTION_STEPS = [
+    ("neutral",  "😐", "Expresión neutral",     "#6B7280"),
+    ("happy",    "😊", "Sonríe ampliamente",     "#F59E0B"),
+    ("sad",      "😢", "Expresa tristeza",       "#3B82F6"),
+    ("angry",    "😠", "Expresa enojo",          "#EF4444"),
+    ("surprise", "😲", "Expresa sorpresa",       "#F97316"),
+    ("fear",     "😨", "Expresa miedo",          "#8B5CF6"),
+    ("disgust",  "🤢", "Expresa disgusto",       "#10B981"),
+]
 
 
 class _Sep(QFrame):
@@ -27,47 +35,44 @@ class _Sep(QFrame):
         super().__init__(parent)
         self.setFrameShape(QFrame.HLine)
         self.setFrameShadow(QFrame.Plain)
-        self.setStyleSheet("color: #E2E8F0; max-height: 1px;")
+        self.setStyleSheet("color: #2D3748; max-height: 1px;")
 
 
 class RegistrationScreen(QWidget):
     """
-    Graphical interface responsible for registering new users.
-
-    Can be used both as an embedded widget (inside MainWindow)
-    and as a standalone popup window.
+    Widget for registering new people into the face recognition system.
     """
-
-    # Minimum distinct face captures required before registration
-    MIN_CAPTURES = 1
 
     def __init__(self, face_image=None):
         super().__init__()
         self.setObjectName("content-area")
         self.setWindowTitle("Registrar Persona")
 
-        # Face passed from the detection screen (unknown person shortcut)
-        self.captured_face   = face_image
-        self.captured_images = []
+        # face_image may be a numpy array from DetectionScreen
+        self.prefilled_face  = face_image
+        self.captured_images: list[np.ndarray] = []
 
         self.detector             = FaceDetector()
         self.registration_service = RegistrationService()
 
-        # Camera (opened lazily)
         self.camera        = None
         self.current_frame = None
+
+        # Advanced mode state
+        self._adv_step    = 0       # current emotion index (0-6)
+        self._adv_active  = False
 
         self._build_ui()
 
         self.timer = QTimer()
         self.timer.timeout.connect(self._update_frame)
 
-        # If a face was pre-captured, register it immediately on load
-        if self.captured_face is not None:
-            self.captured_images.append(self.captured_face)
-            self._refresh_quality()
+        # If a face was pre-supplied from detection screen, load it as step 0
+        if self.prefilled_face is not None:
+            self.captured_images.append(self.prefilled_face)
+            self._refresh_status()
 
-    # ── UI construction ────────────────────────────────────────────────
+    # ── UI ─────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
         root = QHBoxLayout(self)
@@ -87,29 +92,42 @@ class RegistrationScreen(QWidget):
 
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setStyleSheet(
-            "background-color: #0F172A; border-radius: 8px;"
-        )
+        self.image_label.setStyleSheet("background-color: #0A0F1A; border-radius: 8px;")
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label)
 
-        self.btn_capture = QPushButton("📷  Capturar Imagen")
-        self.btn_capture.clicked.connect(self._capture)
-        layout.addWidget(self.btn_capture)
+        # Emotion prompt banner (visible in advanced mode only)
+        self.emotion_banner = QLabel()
+        self.emotion_banner.setAlignment(Qt.AlignCenter)
+        self.emotion_banner.setStyleSheet(
+            "font-size: 16px; font-weight: 600; padding: 8px;"
+            "border-radius: 6px; background: #1E2D3D; color: #E2E8F0;"
+        )
+        self.emotion_banner.hide()
+        layout.addWidget(self.emotion_banner)
+
+        # Progress bar (advanced mode)
+        self.adv_progress = QProgressBar()
+        self.adv_progress.setRange(0, len(EMOTION_STEPS))
+        self.adv_progress.setValue(0)
+        self.adv_progress.setTextVisible(False)
+        self.adv_progress.hide()
+        layout.addWidget(self.adv_progress)
 
         return panel
 
     def _build_form_panel(self):
         panel = QFrame()
         panel.setObjectName("card")
-        panel.setFixedWidth(300)
+        panel.setFixedWidth(310)
 
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
 
+        # ── Title ──
         title = QLabel("Registrar Persona")
-        title.setStyleSheet("font-size: 15px; font-weight: 600; color: #0F172A;")
+        title.setStyleSheet("font-size: 15px; font-weight: 600; color: #E2E8F0;")
         layout.addWidget(title)
         layout.addWidget(_Sep())
 
@@ -118,69 +136,83 @@ class RegistrationScreen(QWidget):
         sec1.setObjectName("section-label")
         layout.addWidget(sec1)
 
-        lbl_fn = QLabel("Nombre")
-        lbl_fn.setObjectName("field-label")
-        layout.addWidget(lbl_fn)
-        self.first_name = QLineEdit()
-        self.first_name.setPlaceholderText("Ej: Juan")
-        layout.addWidget(self.first_name)
-
-        lbl_ln = QLabel("Apellido")
-        lbl_ln.setObjectName("field-label")
-        layout.addWidget(lbl_ln)
-        self.last_name = QLineEdit()
-        self.last_name.setPlaceholderText("Ej: Pérez")
-        layout.addWidget(self.last_name)
-
-        lbl_em = QLabel("Email")
-        lbl_em.setObjectName("field-label")
-        layout.addWidget(lbl_em)
-        self.email = QLineEdit()
-        self.email.setPlaceholderText("Ej: juan@email.com")
-        layout.addWidget(self.email)
+        for attr, placeholder, label_text in [
+            ("first_name", "Ej: Juan",              "Nombre"),
+            ("last_name",  "Ej: Pérez",             "Apellido"),
+            ("email",      "Ej: juan@email.com",    "Email"),
+        ]:
+            lbl = QLabel(label_text)
+            lbl.setObjectName("field-label")
+            layout.addWidget(lbl)
+            field = QLineEdit()
+            field.setPlaceholderText(placeholder)
+            setattr(self, attr, field)
+            layout.addWidget(field)
 
         layout.addWidget(_Sep())
 
-        # ── Capture status ──
-        sec2 = QLabel("ESTADO DE CAPTURA")
+        # ── Capture mode ──
+        sec2 = QLabel("MODO DE CAPTURA")
         sec2.setObjectName("section-label")
         layout.addWidget(sec2)
 
-        self.lbl_quality = QLabel("Sin capturas  —  mínimo 1 requerida")
-        self.lbl_quality.setObjectName("badge-warning")
-        self.lbl_quality.setWordWrap(True)
-        layout.addWidget(self.lbl_quality)
+        mode_row = QHBoxLayout()
+        self.radio_fast = QRadioButton("⚡ Rápido")
+        self.radio_adv  = QRadioButton("🎭 Avanzado (7 emociones)")
+        self.radio_fast.setChecked(True)
+        self.radio_fast.setStyleSheet("color: #E2E8F0; font-size: 12px;")
+        self.radio_adv.setStyleSheet("color: #E2E8F0; font-size: 12px;")
+        mode_group = QButtonGroup(self)
+        mode_group.addButton(self.radio_fast)
+        mode_group.addButton(self.radio_adv)
+        mode_row.addWidget(self.radio_fast)
+        mode_row.addWidget(self.radio_adv)
+        layout.addLayout(mode_row)
 
-        self.lbl_hint = QLabel(
-            "Haz clic en 'Capturar Imagen' para registrar "
-            "el rostro visible en la cámara."
+        hint = QLabel(
+            "Rápido: 1 imagen.\n"
+            "Avanzado: captura una imagen por cada emoción (7 en total) "
+            "para mayor precisión."
         )
-        self.lbl_hint.setStyleSheet("color: #94A3B8; font-size: 11px;")
-        self.lbl_hint.setWordWrap(True)
-        layout.addWidget(self.lbl_hint)
+        hint.setStyleSheet("color: #64748B; font-size: 11px;")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
 
         layout.addWidget(_Sep())
 
-        # ── Register button ──
+        # ── Status ──
+        sec3 = QLabel("ESTADO DE CAPTURA")
+        sec3.setObjectName("section-label")
+        layout.addWidget(sec3)
+
+        self.lbl_status = QLabel("Sin capturas")
+        self.lbl_status.setObjectName("badge-warning")
+        self.lbl_status.setWordWrap(True)
+        layout.addWidget(self.lbl_status)
+
+        layout.addWidget(_Sep())
+
+        # ── Buttons ──
+        self.btn_capture = QPushButton("📷  Capturar Imagen")
+        self.btn_capture.clicked.connect(self._on_capture_click)
+        layout.addWidget(self.btn_capture)
+
         self.btn_register = QPushButton("✅  Registrar Persona")
         self.btn_register.setObjectName("success-btn")
         self.btn_register.setEnabled(False)
         self.btn_register.clicked.connect(self._register)
         layout.addWidget(self.btn_register)
 
-        layout.addStretch()
+        self.btn_reset = QPushButton("🔄  Reiniciar capturas")
+        self.btn_reset.setObjectName("ghost-btn")
+        self.btn_reset.clicked.connect(self._reset_capture)
+        layout.addWidget(self.btn_reset)
 
-        tip = QLabel(
-            "El sistema detectará tu rostro y lo asociará "
-            "a los datos ingresados."
-        )
-        tip.setStyleSheet("color: #94A3B8; font-size: 11px;")
-        tip.setWordWrap(True)
-        layout.addWidget(tip)
+        layout.addStretch()
 
         return panel
 
-    # ── Camera lifecycle ───────────────────────────────────────────────
+    # ── Camera lifecycle ───────────────────────────────────────────────────
 
     def showEvent(self, event):
         if self.camera is None or not self.camera.isOpened():
@@ -193,6 +225,7 @@ class RegistrationScreen(QWidget):
         if self.camera and self.camera.isOpened():
             self.camera.release()
             self.camera = None
+        self._adv_active = False
         super().hideEvent(event)
 
     def closeEvent(self, event):
@@ -201,7 +234,7 @@ class RegistrationScreen(QWidget):
             self.camera.release()
         super().closeEvent(event)
 
-    # ── Frame update ───────────────────────────────────────────────────
+    # ── Frame update ───────────────────────────────────────────────────────
 
     def _update_frame(self):
         if not self.camera or not self.camera.isOpened():
@@ -212,13 +245,9 @@ class RegistrationScreen(QWidget):
 
         self.current_frame = frame.copy()
 
-        # Draw face detections on the preview
-        try:
-            faces = self.detector.detect_faces(frame)
-            for (x, y, w, h) in faces:
-                cv2.rectangle(frame, (x, y), (x + w, y + h), (59, 130, 246), 2)
-        except Exception:
-            pass
+        faces = self.detector.detect_faces(frame)   # returns plain list
+        for (x, y, w, h) in faces:
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (59, 130, 246), 2)
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb.shape
@@ -230,73 +259,162 @@ class RegistrationScreen(QWidget):
         )
         self.image_label.setPixmap(scaled)
 
-    # ── Capture & register ─────────────────────────────────────────────
+    # ── Capture logic ──────────────────────────────────────────────────────
 
-    def _capture(self):
-        """Capture a face from the current frame or the pre-supplied image."""
-        try:
-            if self.captured_face is not None and not self.captured_images:
-                # Already loaded from detection screen
-                self.captured_images.append(self.captured_face)
-                self._refresh_quality()
-                return
-
-            if self.current_frame is None:
-                QMessageBox.warning(self, "Error", "No hay frame de cámara disponible.")
-                return
-
-            faces = self.detector.detect_faces(self.current_frame)
-            if not faces:
-                QMessageBox.warning(self, "Sin rostro", "No se detectó ningún rostro. Asegúrate de estar frente a la cámara.")
-                return
-
-            x, y, w, h = faces[0]
-            face = self.current_frame[y: y + h, x: x + w]
-            self.captured_images.append(face)
-            self._refresh_quality()
-
-        except Exception as e:
-            QMessageBox.critical(self, "Error de captura", str(e))
-
-    def _refresh_quality(self):
-        """Update the quality indicator label and enable register button if ready."""
-        count = len(self.captured_images)
-        if count == 0:
-            self.lbl_quality.setText("Sin capturas  —  mínimo 1 requerida")
-            self.lbl_quality.setObjectName("badge-warning")
-            self.btn_register.setEnabled(False)
-        elif count < self.MIN_CAPTURES:
-            self.lbl_quality.setText(
-                f"{count} captura(s)  —  añade {self.MIN_CAPTURES - count} más"
-            )
-            self.lbl_quality.setObjectName("badge-warning")
-            self.btn_register.setEnabled(False)
+    def _on_capture_click(self):
+        if self.radio_fast.isChecked():
+            self._capture_fast()
         else:
-            self.lbl_quality.setText(f"✓  {count} captura(s) lista(s) para registrar")
-            self.lbl_quality.setObjectName("badge-active")
+            self._capture_advanced_step()
+
+    def _capture_fast(self):
+        """Capture a single image and mark registration as ready."""
+        face = self._grab_face()
+        if face is None:
+            return
+        self.captured_images = [face]
+        self._refresh_status()
+
+    def _capture_advanced_step(self):
+        """Capture one image per emotion, cycling through all 7."""
+        if not self._adv_active:
+            # Start advanced mode
+            self._adv_step   = 0
+            self._adv_active = True
+            self.captured_images = []
+            self.emotion_banner.show()
+            self.adv_progress.show()
+            self.adv_progress.setValue(0)
+
+        face = self._grab_face()
+        if face is None:
+            return
+
+        self.captured_images.append(face)
+        self._adv_step += 1
+        self.adv_progress.setValue(self._adv_step)
+
+        if self._adv_step >= len(EMOTION_STEPS):
+            # All emotions captured
+            self._adv_active = False
+            self.emotion_banner.hide()
+            self.adv_progress.hide()
+            self._refresh_status()
+            return
+
+        # Show next emotion prompt
+        _, emoji, prompt, color = EMOTION_STEPS[self._adv_step]
+        self.emotion_banner.setText(
+            f"{emoji}  Paso {self._adv_step + 1}/{len(EMOTION_STEPS)}:  {prompt}"
+        )
+        self.emotion_banner.setStyleSheet(
+            f"font-size: 15px; font-weight: 600; padding: 8px;"
+            f"border-radius: 6px; background: #1E2D3D; color: {color};"
+        )
+        self._refresh_status()
+
+    def _grab_face(self) -> "np.ndarray | None":
+        """
+        Extract the largest face crop from the current frame.
+        Returns None and shows a warning if no face is found.
+
+        Bug fix: uses `len(faces) == 0` instead of `not faces`
+        to avoid numpy truth-value ambiguity.
+        """
+        if self.current_frame is None:
+            QMessageBox.warning(self, "Error", "No hay imagen de cámara disponible.")
+            return None
+
+        faces = self.detector.detect_faces(self.current_frame)  # plain list
+
+        if len(faces) == 0:        # ← fixed: was `if not faces`
+            QMessageBox.warning(
+                self,
+                "Sin rostro detectado",
+                "No se detectó ningún rostro.\n"
+                "Asegúrate de estar bien iluminado y frente a la cámara.",
+            )
+            return None
+
+        # Pick the largest bounding box
+        x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+        return self.current_frame[y: y + h, x: x + w].copy()
+
+    def _reset_capture(self):
+        self.captured_images = []
+        self._adv_step   = 0
+        self._adv_active = False
+        self.emotion_banner.hide()
+        self.adv_progress.hide()
+        self.adv_progress.setValue(0)
+        self._refresh_status()
+
+    # ── Status indicator ───────────────────────────────────────────────────
+
+    def _refresh_status(self):
+        count = len(self.captured_images)
+        total = len(EMOTION_STEPS)
+
+        if self.radio_adv.isChecked() and self._adv_active:
+            _, emoji, prompt, color = EMOTION_STEPS[self._adv_step]
+            self.emotion_banner.setText(
+                f"{emoji}  Paso {self._adv_step + 1}/{total}:  {prompt}"
+            )
+            self.lbl_status.setText(
+                f"Captura {count}/{total} — haz clic en 'Capturar Imagen'"
+            )
+            self.lbl_status.setObjectName("badge-warning")
+            self.btn_register.setEnabled(False)
+
+        elif count == 0:
+            self.lbl_status.setText("Sin capturas — mínimo 1 requerida")
+            self.lbl_status.setObjectName("badge-warning")
+            self.btn_register.setEnabled(False)
+
+            # Show first emotion prompt when switching to advanced
+            if self.radio_adv.isChecked():
+                _, emoji, prompt, color = EMOTION_STEPS[0]
+                self.emotion_banner.setText(
+                    f"{emoji}  Paso 1/{total}:  {prompt}"
+                )
+
+        elif self.radio_adv.isChecked() and count < total and not self._adv_active:
+            # Partial advanced mode
+            self.lbl_status.setText(f"⚠  Solo {count}/{total} emociones capturadas")
+            self.lbl_status.setObjectName("badge-warning")
+            self.btn_register.setEnabled(False)
+
+        else:
+            if self.radio_adv.isChecked():
+                self.lbl_status.setText(f"✓  {count} emociones capturadas — listo")
+            else:
+                self.lbl_status.setText("✓  Imagen capturada — listo para registrar")
+            self.lbl_status.setObjectName("badge-active")
             self.btn_register.setEnabled(True)
 
-        # Force style refresh
-        self.lbl_quality.style().unpolish(self.lbl_quality)
-        self.lbl_quality.style().polish(self.lbl_quality)
+        self.lbl_status.style().unpolish(self.lbl_status)
+        self.lbl_status.style().polish(self.lbl_status)
+
+    # ── Registration ───────────────────────────────────────────────────────
 
     def _register(self):
-        """Validate form and register the person in the database."""
         fn = self.first_name.text().strip()
         ln = self.last_name.text().strip()
         em = self.email.text().strip()
 
         if not fn or not ln:
-            QMessageBox.warning(self, "Campos requeridos", "Por favor ingresa nombre y apellido.")
+            QMessageBox.warning(self, "Campos requeridos", "Ingresa nombre y apellido.")
             return
         if not em or "@" not in em:
-            QMessageBox.warning(self, "Email inválido", "Por favor ingresa un email válido.")
+            QMessageBox.warning(self, "Email inválido", "Ingresa un email válido.")
             return
         if not self.captured_images:
-            QMessageBox.warning(self, "Sin rostro", "Captura al menos una imagen antes de registrar.")
+            QMessageBox.warning(self, "Sin rostro", "Captura al menos una imagen.")
             return
 
         try:
+            # Use first capture for embedding (richer multi-capture support
+            # requires a DB schema change out of scope here)
             face = self.captured_images[0]
             self.registration_service.register_person(fn, ln, em, face)
 
@@ -305,16 +423,15 @@ class RegistrationScreen(QWidget):
                 "Registro exitoso",
                 f"¡{fn} {ln} fue registrado correctamente!",
             )
-
-            # Reset form
-            self.first_name.clear()
-            self.last_name.clear()
-            self.email.clear()
-            self.captured_images.clear()
-            self.captured_face = None
-            self._refresh_quality()
+            self._reset_form()
 
         except ValueError as e:
             QMessageBox.warning(self, "Registro duplicado", str(e))
         except Exception as e:
             QMessageBox.critical(self, "Error de registro", str(e))
+
+    def _reset_form(self):
+        self.first_name.clear()
+        self.last_name.clear()
+        self.email.clear()
+        self._reset_capture()

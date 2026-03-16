@@ -186,12 +186,12 @@ class ReportsScreen(QWidget):
         # Header row with filter
         hdr = QHBoxLayout()
         lbl = QLabel("Distribución de Emociones")
-        lbl.setStyleSheet("font-size: 14px; font-weight: 600; color: #0F172A;")
+        lbl.setStyleSheet("font-size: 14px; font-weight: 600; color: #E2E8F0;")
         hdr.addWidget(lbl)
         hdr.addStretch()
 
         filter_lbl = QLabel("Filtrar por persona:")
-        filter_lbl.setStyleSheet("font-size: 12px; color: #64748B;")
+        filter_lbl.setStyleSheet("font-size: 12px; color: #4A5568;")
         hdr.addWidget(filter_lbl)
 
         self.person_combo = QComboBox()
@@ -220,7 +220,7 @@ class ReportsScreen(QWidget):
         layout.setSpacing(12)
 
         hdr = QLabel("Historial de Detecciones")
-        hdr.setStyleSheet("font-size: 14px; font-weight: 600; color: #0F172A;")
+        hdr.setStyleSheet("font-size: 14px; font-weight: 600; color: #E2E8F0;")
         layout.addWidget(hdr)
         layout.addWidget(_Sep())
 
@@ -305,17 +305,18 @@ class ReportsScreen(QWidget):
                     va="center",
                     ha="left",
                     fontsize=10,
-                    color="#374151",
+                    color="#94A3B8",
                 )
 
-        ax.set_xlabel("Cantidad de detecciones", fontsize=10, color="#64748B")
-        ax.tick_params(axis="both", labelsize=10, colors="#374151")
-        ax.set_facecolor("#F8FAFC")
+        ax.set_xlabel("Cantidad de detecciones", fontsize=10, color="#4A5568")
+        ax.tick_params(axis="both", labelsize=10, colors="#94A3B8")
+        ax.set_facecolor("#0F1829")
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#E2E8F0")
-        ax.spines["bottom"].set_color("#E2E8F0")
-        ax.grid(axis="x", linestyle="--", alpha=0.5, color="#E2E8F0")
+        ax.spines["left"].set_color("#1E2D45")
+        ax.spines["bottom"].set_color("#1E2D45")
+        self.fig.patch.set_facecolor("#151F2E")
+        ax.grid(axis="x", linestyle="--", alpha=0.3, color="#1E2D45")
         ax.set_xlim(0, max(max(values) * 1.15, 1))
 
         self.fig.tight_layout(pad=1.5)
