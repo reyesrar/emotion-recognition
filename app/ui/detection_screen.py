@@ -155,12 +155,6 @@ class DetectionScreen(QWidget):
         self.btn_stop.clicked.connect(self._stop_detection)
         layout.addWidget(self.btn_stop)
 
-        self.btn_register = QPushButton("➕  Registrar Desconocido")
-        self.btn_register.setObjectName("secondary-btn")
-        self.btn_register.setEnabled(False)
-        self.btn_register.clicked.connect(self._open_registration)
-        layout.addWidget(self.btn_register)
-
         layout.addStretch()
 
         tip = QLabel(
@@ -202,8 +196,7 @@ class DetectionScreen(QWidget):
         ret, frame = self.camera.read()
         if not ret:
             return
-
-        self.btn_register.setEnabled(False)
+        
         self.unknown_face = None
 
         results = self.recognition_service.process_frame(frame) if self.detecting else []
@@ -228,7 +221,6 @@ class DetectionScreen(QWidget):
 
             if not is_known:
                 self.unknown_face = r["face"]
-                self.btn_register.setEnabled(True)
 
             self._refresh_info_panel(r)
 
@@ -273,7 +265,6 @@ class DetectionScreen(QWidget):
         self.detecting = False
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
-        self.btn_register.setEnabled(False)
         self.status_badge.setText("● Detección inactiva")
         self.status_badge.setObjectName("badge-inactive")
         self.status_badge.style().unpolish(self.status_badge)
@@ -284,9 +275,3 @@ class DetectionScreen(QWidget):
         self.lbl_conf.setText("Confianza: 0%")
         self.progress_conf.setValue(0)
 
-    def _open_registration(self):
-        from app.ui.registration_screen import RegistrationScreen
-        self.registration_window = RegistrationScreen(face_image=self.unknown_face)
-        self.registration_window.setWindowTitle("Registrar Persona")
-        self.registration_window.resize(960, 600)
-        self.registration_window.show()
